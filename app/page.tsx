@@ -2,13 +2,19 @@
 import { useState, useEffect, useRef } from "react";
 import * as Ably from "ably";
 
+interface Message {
+  username: string;
+  text: string;
+  timestamp: string;
+}
+
 export default function ChatApp() {
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [inputMessage, setInputMessage] = useState("");
   const [username, setUsername] = useState("");
   const [isConnected, setIsConnected] = useState(false);
-  const channelRef = useRef(null);
-  const messagesEndRef = useRef(null);
+  const channelRef = useRef<Ably.RealtimeChannel | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -21,31 +27,36 @@ export default function ChatApp() {
   const connectToChat = async () => {
     if (!username.trim()) return;
 
-    const client = new Ably.Realtime({
-      key: process.env.NEXT_PUBLIC_ABLY_API_KEY,
-    });
+    try {
+      const client = new Ably.Realtime({
+        key: process.env.NEXT_PUBLIC_ABLY_API_KEY,
+      });
 
-    const channel = client.channels.get("chat-room");
-    channelRef.current = channel;
+      const channel = client.channels.get("chat-room");
+      channelRef.current = channel;
 
-    channel.subscribe("message", (message) => {
-      setMessages((prev) => [...prev, message.data]);
-    });
+      channel.subscribe("message", (message: Ably.Message) => {
+        setMessages((prev) => [...prev, message.data as Message]);
+      });
 
-    setIsConnected(true);
+      setIsConnected(true);
 
-    // Send join message
-    channel.publish("message", {
-      username: "System",
-      text: `${username} joined the chat`,
-      timestamp: new Date().toISOString(),
-    });
+      // Send join message
+      channel.publish("message", {
+        username: "System",
+        text: `${username} joined the chat`,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("Connection error:", error);
+      alert("Failed to connect. Check your API key!");
+    }
   };
 
   const sendMessage = () => {
     if (!inputMessage.trim() || !channelRef.current) return;
 
-    const messageData = {
+    const messageData: Message = {
       username,
       text: inputMessage,
       timestamp: new Date().toISOString(),
@@ -53,6 +64,16 @@ export default function ChatApp() {
 
     channelRef.current.publish("message", messageData);
     setInputMessage("");
+  };
+
+  const handleKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      if (!isConnected) {
+        connectToChat();
+      } else {
+        sendMessage();
+      }
+    }
   };
 
   if (!isConnected) {
@@ -67,7 +88,7 @@ export default function ChatApp() {
             placeholder="Enter your name..."
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            onKeyPress={(e) => e.key === "Enter" && connectToChat()}
+            onKeyDown={handleKeyPress}
             className="w-full p-3 border-2 border-gray-300 rounded-lg mb-4 focus:border-blue-500 focus:outline-none"
           />
           <button
@@ -130,7 +151,7 @@ export default function ChatApp() {
               type="text"
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
-              onKeyPress={(e) => e.key === "Enter" && sendMessage()}
+              onKeyDown={handleKeyPress}
               placeholder="Type a message..."
               className="flex-1 p-3 border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
             />
